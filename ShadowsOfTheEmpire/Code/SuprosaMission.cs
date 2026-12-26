@@ -268,13 +268,13 @@ public sealed class SuprosaMission : Component
 		if ( remaining >= 0 )
 		{
 			if ( (remaining -= Time.Delta) > 0 ) return;
-			route = null;
-			if ( Level == 22 )
+			if ( Level == 22 && !LevelComplete )
 			{
 				LevelComplete = true;
 				if ( motion.IsValid() ) motion.CityValue( int.MinValue + 1, 1 );
 			}
-			CampaignTransfer.FinishFreighter( this );
+			if ( CampaignTransfer.FinishFreighter( this ) ) route = null;
+			else remaining = 2;
 			return;
 		}
 

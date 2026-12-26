@@ -276,6 +276,7 @@ public sealed class SkyMission : Component
 		}
 	}
 
+	float retry;
 	protected override void OnFixedUpdate()
 	{
 		if ( Scene.IsEditor || !Networking.IsHost || !station.IsValid() ) return;
@@ -286,7 +287,11 @@ public sealed class SkyMission : Component
 			if ( destroyer.IsValid() ) destroyer.StepBattle( null, false, station.SequenceActive ? 0 : -1, Time.Delta );
 			return;
 		}
-		if ( !Complete && Level == 29 && station.LevelComplete && CampaignTransfer.FinishChase( this ) ) Complete = true;
+		if ( !Complete && Level == 29 && station.LevelComplete && (retry -= Time.Delta) <= 0 )
+		{
+			Complete = CampaignTransfer.FinishChase( this );
+			if ( !Complete ) retry = 2;
+		}
 	}
 
 	internal void Advance( Outrider caller, float dt )

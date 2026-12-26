@@ -29,16 +29,16 @@ internal sealed partial class VehicleHud
 	internal static Color32[] ReadTiles( Stream file, int id, byte[] buffer, out int w, out int h )
 	{
 		Span<byte> header = stackalloc byte[40];
+		Check( id is >= 0 and <= 70 );
 		file.Position = 0x6f2be0-Bias+id*4;
 		file.ReadExactly( header[..4] );
-		file.Position = I(header,0)-Bias;
+		file.Position = PcPictures.DataOffset( I(header,0), header.Length );
 		file.ReadExactly( header );
 		w=U(header,4); h=U(header,6);
 		int count=U(header,28);
 		// Sprite 44 is CI8. Its neighboring cockpit pieces are CI4 even
 		// though all seven have the same 0xa60 draw flags.
-		bool ci8=header[33]==1;
-		Check( !ci8 || id==44 );
+		Check( header[33] == (id==44 ? 1 : 0) );
 		Check( (w is >0 and <=256 || id==29 && w==416 || id==44 && w==320) &&
 			h is >0 and <=237 && count is >0 and <=32 );
 		return ReadSprite( file, header, Bias, buffer );
@@ -50,7 +50,9 @@ internal sealed partial class VehicleHud
 		int w=U(header,4), h=U(header,6), count=U(header,28), table=I(header,36);
 		bool ci8=header[33]==1;
 		var pixels = new Color32[w*h];
-		file.Position = I(header,24)-bias;
+		int Offset( int address, int length ) => selector ? address - bias : PcPictures.DataOffset( address, length );
+		table = Offset( table, count * 8 );
+		file.Position = Offset( I(header,24), ci8 ? 512 : 32 );
 		var palette = new Color32[ci8?256:16];
 		file.ReadExactly( buffer.AsSpan(0,palette.Length*2) );
 		for ( int i=0; i<palette.Length; i++ )
@@ -58,18 +60,20 @@ internal sealed partial class VehicleHud
 			int c=U(buffer,i*2);
 			palette[i]=new Color32( Expand(c>>11),Expand(c>>6),Expand(c>>1),(byte)((c&1)*255) );
 		}
-		int ox=0, oy=0;
+		int ox=0, oy=0, rowHeight=0;
 		long next = file.Position;
 		for ( int tile=0; tile<count; tile++ )
 		{
-			file.Position=table-bias+tile*8;
+			file.Position=table+tile*8;
 			file.ReadExactly( header[..8] );
 			int tw=U(header,0), th=U(header,2);
 			if ( selector && (tw != Math.Min( 64, w-ox ) || th != Math.Min( 32, h-oy ) || I(header,4) != next+bias) )
 				throw new InvalidDataException( "Invalid selector tile" );
 			Check( tw is 11 or 21 or 32 or 64 && th is >0 and <=32 && ox+tw<=w && oy+th<=h );
-			file.Position=I(header,4)-bias;
+			if ( ox == 0 ) rowHeight = th;
+			Check( th == rowHeight );
 			int row = ci8 ? (tw+7)/8*8 : ((tw+15)/16)*8;
+			file.Position = Offset( I(header,4), row * th );
 			file.ReadExactly( buffer.AsSpan(0,row*th) );
 			next = file.Position;
 			for ( int y=0;y<th;y++ )

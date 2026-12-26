@@ -15,6 +15,7 @@ public sealed partial class GameMount : BaseGameMount
 
 	const string SwitchFile = "Sdata/SWITCH01.WAV";
 	BaseFileSystem files;
+	internal bool HasWeapons { get; private set; }
 	BossHud.Glyph[] pickupFont;
 	internal BossHud.Glyph[] PickupFont()
 	{
@@ -34,6 +35,7 @@ public sealed partial class GameMount : BaseGameMount
 		Array.Clear( npcSounds );
 		Array.Clear( missionArt );
 		pickupFont = null;
+		HasWeapons = false;
 		instruments = null;
 		base.Shutdown();
 	}
@@ -59,6 +61,7 @@ public sealed partial class GameMount : BaseGameMount
 
 		try
 		{
+			using ( var exe = OpenData( "Shadows.exe" ) ) PcPictures.ValidateLayout( exe );
 			using var source = files.OpenRead( SwitchFile );
 			CheckHeader( source, 9132, 11025 );
 			context.Add( ResourceType.Sound, "sounds/switch01", new WaveLoader( "SWITCH01", 9132, 11025, false ) );
@@ -73,25 +76,7 @@ public sealed partial class GameMount : BaseGameMount
 				("repeater",14584), ("ilb14",110636), ("ilb15",80428), ("ilb16",64300), ("ilb17",210732), ("ilb18",139324), ("ilb21",114104),
 				("falclp2",104800), ("falcfly",42604), ("seeking",22138), ("flmthrw2",10076),
 				("disruptr",34460), ("chime4",8176), ("seekpu",6508), ("invuln",28936), ("stunpu",15980), ("ex-med1",47916), ("probalrm",27080), ("probe-1",27312), ("probfir3",14262), ("droiddn2",31740), ("trprdie1",15716), ("trprdie2",5118),
-				("trprdie4",14956), ("wamproar",44012), ("gardroar",27948) } )
-			{
-				if ( !files.FileExists( $"Sdata/{sound}.wav" ) ) continue;
-				try
-				{
-					using var effect = OpenData( $"{sound}.wav" );
-					int rate = sound.StartsWith( "ilb" ) || sound is "bikelp2" or "bikeaccel1" or "trainlp" or "speeder" or "ex-tiny1" or "ex-lrg1" or "wlkbst03" or "atst_2" or "atat_2" or "ex-med1" or "ex-smal1" ? 22050 : 11025;
-					CheckHeader( effect, size, rate );
-					if ( sound == "atat_2" ) context.Add( ResourceType.Sound, "sounds/atat_2_once", new WaveLoader( sound, size, rate, false ) );
-					// The pistol requests a loop. NPC one-shots still use the original path.
-					if ( sound == "repeater" ) context.Add( ResourceType.Sound, "sounds/repeater_loop", new WaveLoader( sound, size, rate, true ) );
-					context.Add( ResourceType.Sound, $"sounds/{sound}", new WaveLoader( sound, size, rate, sound is "tie_by1" or "bikelp2" or "trainlp" or "speeder" or "atat_2" or "seeking" or "falcfly" or "falclp2" or "probe-1" ) );
-				}
-				catch ( Exception e ) when ( e is IOException or InvalidDataException or UnauthorizedAccessException )
-				{
-					context.AddError( $"{sound}: {e.Message}" );
-				}
-			}
-			foreach ( var (sound, size) in new (string, int)[] {
+				("trprdie4",14956), ("wamproar",44012), ("gardroar",27948),
 				("ilb46",145068), ("ilu13",121772), ("ilu16",116524), ("ilu17",169260), ("ilu19",35628), ("ilu20",185132),
 				("ilb24",118700), ("ilb26",87084), ("ilb27",153516), ("ilb29",133420),
 				("badbike",93672), ("trbolasr",100246), ("trprscrm4",9836), ("death2",150520), ("beamlp1",51022), ("rumble1",72440), ("stone_loop",43530),
@@ -101,12 +86,24 @@ public sealed partial class GameMount : BaseGameMount
 				("ilb37",177964), ("ilb38",155820), ("ilb39",70700), ("ilb40",107436), ("ilb41",100140),
 				("ilb42",243628), ("ilb43",227372), ("ilb44",196652) } )
 			{
-				if ( files.FileExists( $"Sdata/{sound}.wav" ) )
-					context.Add( ResourceType.Sound, $"sounds/{sound}", new WaveLoader( sound, size, sound.StartsWith( "ilb" ) || sound.StartsWith( "ilu" ) || sound is "trbolasr" or "badbike" ? 22050 : 11025, sound is "sewer2" or "badbike" ) );
+				if ( !files.FileExists( $"Sdata/{sound}.wav" ) ) continue;
+				try
+				{
+					using var effect = OpenData( $"{sound}.wav" );
+					int rate = sound.StartsWith( "ilb" ) || sound.StartsWith( "ilu" ) ||
+						sound is "trbolasr" or "badbike" or "bikelp2" or "bikeaccel1" or "trainlp" or "speeder" or "ex-tiny1" or "ex-lrg1" or "wlkbst03" or "atst_2" or "atat_2" or "ex-med1" or "ex-smal1" ? 22050 : 11025;
+					CheckHeader( effect, size, rate );
+					if ( sound == "rumble1" ) context.Add( ResourceType.Sound, "sounds/destroyer_rumble", new WaveLoader( sound, size, rate, true ) );
+					if ( sound == "atat_2" ) context.Add( ResourceType.Sound, "sounds/atat_2_once", new WaveLoader( sound, size, rate, false ) );
+					// The pistol requests a loop. NPC one-shots still use the original path.
+					if ( sound == "repeater" ) context.Add( ResourceType.Sound, "sounds/repeater_loop", new WaveLoader( sound, size, rate, true ) );
+					context.Add( ResourceType.Sound, $"sounds/{sound}", new WaveLoader( sound, size, rate, sound is "sewer2" or "badbike" or "tie_by1" or "bikelp2" or "trainlp" or "speeder" or "atat_2" or "seeking" or "falcfly" or "falclp2" or "probe-1" ) );
+				}
+				catch ( Exception e ) when ( e is IOException or InvalidDataException or UnauthorizedAccessException )
+				{
+					context.AddError( $"{sound}: {e.Message}" );
+				}
 			}
-			// Preserve the one-shot rumble1 registration for other callers.
-			if ( files.FileExists( "Sdata/rumble1.wav" ) )
-				context.Add( ResourceType.Sound, "sounds/destroyer_rumble", new WaveLoader( "rumble1", 72440, 11025, true ) );
 			foreach ( var (track, size) in new[] { ("04",1678354), ("05",1301280), ("08",3191816), ("09",3779981), ("14",2660714), ("07",3134852), ("10",2290867), ("11",2523015), ("12",2598502), ("13",3953720) } )
 			{
 				string file = $"MUSIC/Track{track}.ogg";
@@ -114,13 +111,17 @@ public sealed partial class GameMount : BaseGameMount
 					context.Add( ResourceType.Sound, $"music/track{track}", new MusicLoader( file, size ) );
 			}
 			PickupBank.Register( context, files );
-			if ( files.FileExists( "Sdata/DATA14.DLL" ) ) JetBank.Register( context );
+			bool jetpack = files.FileExists( "Sdata/DATA14.DLL" );
+			if ( jetpack ) JetBank.Register( context );
+			else Log.Warning( "Missing Sdata/DATA14.DLL. Jetpack, Gall, Sewer and Palace are unavailable." );
+			HasWeapons = files.FileExists( "Sdata/DATA04.DLL" );
+			if ( !HasWeapons ) Log.Warning( "Missing Sdata/DATA04.DLL. Default blaster and weapon bank unavailable." );
 			if ( files.FileExists( "Sdata/DATA08.DLL" ) )
 				context.Add( ResourceType.Scene, "maps/ord_mantell_train", new TrainLevel() );
 			if ( files.FileExists( "Sdata/DATA10.DLL" ) )
 				context.Add( ResourceType.Scene, "maps/ord_mantell_junk", new JunkLevel() );
 			foreach ( var (number, path, title) in FootLevel.Sections() )
-				if ( files.FileExists( $"Sdata/DATA{number:D2}.DLL" ) )
+				if ( (number < 25 || jetpack) && files.FileExists( $"Sdata/DATA{number:D2}.DLL" ) )
 					context.Add( ResourceType.Scene, $"maps/{path}", new FootLevel( number, title, campaign: number is 25 or 26 or 27 ) );
 			if ( files.FileExists( "Sdata/DATA20.DLL" ) )
 				context.Add( ResourceType.Scene, "maps/space_freighter_a_campaign", new FootLevel( 20, "9a. Space Freighter", campaign: true ) );
@@ -129,10 +130,11 @@ public sealed partial class GameMount : BaseGameMount
 			if ( files.FileExists( "Sdata/DATA22.DLL" ) )
 				context.Add( ResourceType.Scene, "maps/space_freighter_c_campaign", new FootLevel( 22, "9c. Space Freighter", campaign: true ) );
 			// Echo and Gall B are live campaign destinations.
-			if ( files.FileExists( "Sdata/DATA15.DLL" ) )
+			if ( jetpack && files.FileExists( "Sdata/DATA15.DLL" ) )
+			{
 				context.Add( ResourceType.Scene, "maps/gall_cliff_base_b_combat", new EchoBase( 15, true ) );
-			if ( files.FileExists( "Sdata/DATA14.DLL" ) && files.FileExists( "Sdata/DATA15.DLL" ) )
 				context.Add( ResourceType.Scene, "maps/gall_campaign", new EchoBase( 14, true, true ) );
+			}
 			if ( files.FileExists( "Sdata/DATA30.DLL" ) )
 			{
 				context.Add( ResourceType.Model, OutriderAssets.NameBase, new OutriderAssets() );
@@ -156,7 +158,7 @@ public sealed partial class GameMount : BaseGameMount
 				context.Add( ResourceType.Model, SpeederAssets.NameBase, new SpeederAssets() );
 				context.Add( ResourceType.Scene, "maps/speeder_lab", new SpeederLab() );
 			}
-			if ( files.FileExists( "Sdata/DATA04.DLL" ) )
+			if ( HasWeapons )
 			{
 				TroopBank.Register( context );
 				if ( files.FileExists( "Sdata/DATA10.DLL" ) ) MenuActorBank.Register( context, 10, "ig88", "IG-88" );
@@ -175,14 +177,14 @@ public sealed partial class GameMount : BaseGameMount
 			{
 				TroopBank.RegisterWalker( context, 5 );
 				context.Add( ResourceType.Scene, "maps/echo_base_b_combat", new EchoBase( 5, true ) );
-				if ( files.FileExists( "Sdata/DATA04.DLL" ) )
+				if ( HasWeapons )
 					context.Add( ResourceType.Scene, "maps/echo_campaign", new EchoBase( 4, true, true ) );
 			}
 			IsMounted = true;
 		}
 		catch ( Exception e ) when ( e is IOException or InvalidDataException or UnauthorizedAccessException )
 		{
-			context.AddError( $"{SwitchFile}: {e.Message}" );
+			context.AddError( $"Sdata: {e.Message}" );
 		}
 
 		return Task.CompletedTask;
@@ -231,6 +233,7 @@ public sealed partial class GameMount : BaseGameMount
 		if ( size is 169260 or 185132 or 100246 or 153516 or 133420 or 196652 or 62216 or 54326 or 91668 or 194530 or 79738 && BinaryPrimitives.ReadUInt32LittleEndian( header[4..] ) == size + 4 )
 			BinaryPrimitives.WriteUInt32LittleEndian( header[4..], (uint)(size - 8) );
 		if ( !header.StartsWith( "RIFF"u8 ) || !header[8..].StartsWith( "WAVEfmt "u8 ) ||
+			extra != 0 && BinaryPrimitives.ReadUInt16LittleEndian( header[36..] ) != 0 ||
 			!header[(36 + extra)..].StartsWith( "data"u8 ) ||
 			BinaryPrimitives.ReadUInt32LittleEndian( header[4..] ) != size - 8 ||
 			BinaryPrimitives.ReadUInt32LittleEndian( header[16..] ) != 16 + extra ||

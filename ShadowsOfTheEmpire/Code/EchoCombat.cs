@@ -396,7 +396,13 @@ public sealed partial class EchoCombat : MountedNpc, Component.IDamageable
 		corpse.Frame = frame;
 		corpse.Beast = Beast;
 		TransferPose( body );
-		if ( GameObject.Network.Active ) body.NetworkSpawn();
+		if ( GameObject.Network.Active && !body.NetworkSpawn() )
+		{
+			foreach ( var joint in joints )
+				if ( joint.Parent == body ) joint.SetParent( GameObject, true );
+			body.Destroy();
+			return null;
+		}
 		return body;
 	}
 

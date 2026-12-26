@@ -13,6 +13,9 @@ public sealed class CampaignTransfer : Component
 
 	MapInstance map;
 	string destination, spawnName;
+	string retryOrigin;
+	float retry, elapsed;
+	internal const float LoadTimeout = 120;
 
 	internal static bool TryBegin( Component source, string origin, PlayerController player )
 	{
@@ -61,8 +64,20 @@ public sealed class CampaignTransfer : Component
 	static void NotifyGuests( System.Guid id, string origin )
 	{
 		if ( Networking.IsHost ) return;
-		if ( Game.ActiveScene?.Directory.FindComponentByGuid( id ) is MapInstance instance )
-			ChangeMap( instance, origin );
+		if ( Game.ActiveScene?.Directory.FindComponentByGuid( id ) is not MapInstance instance )
+		{
+			Log.Warning( $"Campaign transfer ignored for missing map instance {id}" );
+			return;
+		}
+		if ( !instance.IsValid() || instance.MapName != origin || ChangeMap( instance, origin ) ) return;
+
+		// Retry only the authorized transition on this exact guest instance.
+		if ( instance.GameObject.GetComponent<CampaignTransfer>() is { retryOrigin: not null } ) return;
+		var pending = instance.GameObject.AddComponent<CampaignTransfer>();
+		pending.map = instance;
+		pending.retryOrigin = origin;
+		pending.retry = 2;
+		Log.Warning( $"Campaign destination unavailable from {origin}. Retrying locally." );
 	}
 
 	static bool ChangeMap( MapInstance instance, string origin )
@@ -114,8 +129,23 @@ public sealed class CampaignTransfer : Component
 
 	protected override void OnUpdate()
 	{
-		if ( !map.IsValid() || map.MapName != destination )
+		if ( !map.IsValid() || map.MapName != (retryOrigin ?? destination) ||
+			retryOrigin != null && (Networking.IsHost || !Networking.IsActive) )
+		{
 			Destroy();
+			return;
+		}
+		if ( (elapsed += Time.Delta) >= LoadTimeout )
+		{
+			Log.Warning( $"Campaign transfer timed out at {map.MapName}. Check local game data and reconnect." );
+			Destroy();
+			return;
+		}
+		if ( retryOrigin != null && (retry -= Time.Delta) <= 0 )
+		{
+			retry = 2;
+			if ( ChangeMap( map, retryOrigin ) ) Destroy();
+		}
 	}
 
 	void Arrive()

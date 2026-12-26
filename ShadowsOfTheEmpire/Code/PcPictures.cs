@@ -19,7 +19,7 @@ internal sealed class PcPictures
 	internal PcPictures( Stream source )
 	{
 		this.source = source;
-		if ( source.Length < End ) throw new InvalidDataException( "Incomplete PC picture bank" );
+		ValidateLayout( source );
 		Span<byte> counts = stackalloc byte[16];
 		Read( Table - 16, counts );
 		for ( int i = 0; i < 16; i += 4 )
@@ -34,7 +34,32 @@ internal sealed class PcPictures
 	}
 
 	static int Word( ReadOnlySpan<byte> bytes, int offset ) => BinaryPrimitives.ReadInt32LittleEndian( bytes[offset..] );
-	static int Pointer( ReadOnlySpan<byte> bytes, int offset ) => checked(Word( bytes, offset ) - AddressBias);
+	static int Pointer( ReadOnlySpan<byte> bytes, int offset ) => DataOffset( Word( bytes, offset ), 1 );
+
+	internal static int DataOffset( int address, int size )
+	{
+		long offset = (long)address - AddressBias;
+		if ( size < 0 || offset < Start || offset + size > End )
+			throw new InvalidDataException( "Invalid Shadows.exe data pointer" );
+		return (int)offset;
+	}
+
+	// The fixed addresses below depend on the Steam PE32 section layout.
+	internal static void ValidateLayout( Stream file )
+	{
+		Span<byte> pe = stackalloc byte[496];
+		file.Position = 0;
+		file.ReadExactly( pe );
+		if ( file.Length < End || !pe.StartsWith( "MZ"u8 ) || Word( pe, 60 ) != 128 ||
+			Word( pe, 128 ) != 0x4550 || Word( pe, 132 ) != 0x7014c ||
+			BinaryPrimitives.ReadUInt16LittleEndian( pe[148..] ) != 224 ||
+			BinaryPrimitives.ReadUInt16LittleEndian( pe[152..] ) != 0x10b || Word( pe, 180 ) != 0x400000 ||
+			!pe[416..].StartsWith( ".rdata\0\0"u8 ) || Word( pe, 428 ) != 0xb9000 ||
+			Word( pe, 432 ) != 0x10e00 || Word( pe, 436 ) != 0xb7600 ||
+			!pe[456..].StartsWith( ".data\0\0\0"u8 ) || Word( pe, 468 ) != 0xca000 ||
+			Word( pe, 472 ) != End - Start || Word( pe, 476 ) != Start )
+			throw new InvalidDataException( "Unsupported Shadows.exe layout. Expected the Windows Steam PE32 release." );
+	}
 	static byte Expand( int n ) => (byte)((n & 31) * 255 / 31);
 
 	// 48FFF0, 490050. Three terminated XYZ lists in Shadows.exe .data.
@@ -81,7 +106,7 @@ internal sealed class PcPictures
 		for ( int i = 0; i < frames; i++ )
 		{
 			float z = reference == 0 ? constant : BitConverter.Int32BitsToSingle( Word( values, i * 4 ) );
-			if ( !float.IsFinite( z ) ) throw new InvalidDataException();
+			if ( !float.IsFinite( z * PcMeshes.Scale ) ) throw new InvalidDataException();
 			keys[i] = Vector3.Up * (z * PcMeshes.Scale);
 		}
 		return keys;
@@ -90,7 +115,7 @@ internal sealed class PcPictures
 	internal void ReadSeries( int reference, Span<byte> values )
 	{
 		int slot = reference & 0xffffff;
-		if ( reference >> 24 != 9 || slot >= 1189 ) throw new InvalidDataException();
+		if ( values.Length < 4 || values.Length % 4 != 0 || reference >> 24 != 9 || slot >= 1189 ) throw new InvalidDataException();
 		Read( 0x73ec70 - AddressBias + slot * 4, values[..4] );
 		int p = Pointer( values, 0 );
 		if ( p < 0x7411a0 - AddressBias || p > 0x75f210 - AddressBias - values.Length )

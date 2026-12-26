@@ -22,7 +22,10 @@ internal sealed class EchoMessages
 			// 44E816. The pointer table and its strings occupy different PE sections.
 			file.Position = 0x6f08d8 - 0x401c00 + (22+i)*4;
 			file.ReadExactly( buffer[..4] );
-			file.Position = BinaryPrimitives.ReadInt32LittleEndian( buffer ) - 0x401a00;
+			long offset = (long)BinaryPrimitives.ReadInt32LittleEndian( buffer ) - 0x401a00;
+			if ( offset < 0xb7600 || offset > 0xc8400 - buffer.Length )
+				throw new InvalidDataException( "Invalid Echo legend address" );
+			file.Position = offset;
 			file.ReadExactly( buffer );
 			int end = buffer.IndexOf( (byte)0 );
 			if ( end <= 4 || !buffer.StartsWith( "~h~o"u8 ) ) throw new InvalidDataException( "Invalid Echo legend" );

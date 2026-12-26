@@ -8,17 +8,21 @@ namespace ShadowsOfTheEmpire;
 // separate network object per player, so neither deletion nor a second player
 // can take a previously collected pack away.
 [Title( "SOTE Jetpack" )]
-public sealed class JetPickup : Component
+public sealed class JetPickup : Component, Component.INetworkListener
 {
 	[Property] public bool ConsumeOnPickup { get; set; }
 	[Property] public bool IssueOnEntry { get; set; }
 	JetBank bank;
 	ModelRenderer display;
 	float retry;
+	bool authority;
+
+	void INetworkListener.OnBecameHost( Connection previous ) => authority = true;
 
 	protected override void OnStart()
 	{
 		if ( Scene.IsEditor ) return;
+		authority = Networking.IsHost;
 		if ( !IssueOnEntry ) display = GetComponent<ModelRenderer>() ?? GetComponentInChildren<ModelRenderer>( true );
 		Bind();
 	}
@@ -38,7 +42,7 @@ public sealed class JetPickup : Component
 			if ( Time.Now >= retry ) Bind();
 			return;
 		}
-		if ( !Networking.IsHost ) return;
+		if ( !authority || !Networking.IsHost ) return;
 		try
 		{
 			bool indexed = false;
@@ -121,7 +125,11 @@ public sealed partial class Jetpack : Component
 		pack.map = player.Scene.GetAllComponents<MapInstance>().FirstOrDefault();
 		pack.level = pack.map?.MapName;
 		obj.Enabled = true;
-		if ( player.Network.Active ) obj.NetworkSpawn( player.Network.Owner );
+		if ( Networking.IsActive && (!player.Network.Active || !obj.NetworkSpawn( player.Network.Owner )) )
+		{
+			obj.Destroy();
+			return null;
+		}
 		return pack;
 	}
 

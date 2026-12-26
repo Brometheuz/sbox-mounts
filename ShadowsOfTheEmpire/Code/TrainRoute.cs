@@ -116,12 +116,17 @@ internal sealed class TrainRoute
 			{
 				int i = Index( 0, 23 );
 				if ( i != Math.Max( 0, j ) ) throw new InvalidDataException( "Unexpected train order" );
-				states[i] = new State {
+				var state = new State {
 					A = Index( 0, 143 ), B = Index( 0, 143 ), C = Index( 0, 143 ), D = Index( 0, 143 ),
 					Speed = r.ReadSingle(), T = r.ReadSingle(), Length = r.ReadSingle(), Branch = Index( 0, 2 ),
 					Target = r.ReadSingle(), Behind = Index( -1, 23 ), Ahead = Index( -1, 23 ),
 					Seeking = r.ReadInt16() == 1, Pull = r.ReadInt16()
 				};
+				if ( !(state.Speed is >= -1 and <= 1 && state.T is >= 0 and <= 1 &&
+					state.Target is >= -1 and <= 1 && state.Length > 0 && float.IsFinite( state.Length ) &&
+					state.Pull is >= -1 and <= 1) )
+					throw new InvalidDataException( "Invalid train formation" );
+				states[i] = state;
 			}
 			if ( r.ReadInt32() != -1 ) throw new InvalidDataException( "Missing train terminator" );
 		}
@@ -156,6 +161,8 @@ internal sealed class TrainRoute
 	{
 		if ( s.Speed != 0 && s.End != Math.Sign( s.Speed ) )
 			s.T += s.Length < .0001f ? Math.Sign( s.Speed ) : dt * 200 * s.Speed / s.Length;
+		if ( !float.IsFinite( s.T ) || Math.Abs( s.T ) > nodes.Length )
+			throw new InvalidDataException( "Invalid train traversal" );
 		while ( s.T > 1 )
 		{
 			int n = nodes[s.D].Next;

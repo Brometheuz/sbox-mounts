@@ -485,7 +485,7 @@ public sealed class SewerScripts : Component
 		if ( exit >= 0 && (exit -= Time.Delta) < 0 )
 		{
 			LevelComplete = true;
-			if ( Level is 25 or 26 ) CampaignTransfer.FinishCity( this );
+			if ( Level is 25 or 26 && !CampaignTransfer.FinishCity( this ) ) exit = 2;
 			return;
 		}
 		if ( player.IsValid() )

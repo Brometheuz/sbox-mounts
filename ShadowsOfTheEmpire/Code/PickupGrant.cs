@@ -24,15 +24,17 @@ public sealed class PickupRun : Component
 			run.Level = next;
 			run.Taken = 0;
 			run.waiting = destination;
+			run.elapsed = 0;
 		}
 	}
 
 	string waiting;
+	float elapsed;
 	protected override void OnUpdate()
 	{
 		if ( !Networking.IsHost || waiting == null ) return;
 		if ( World.IsValid() ) { waiting = null; return; }
-		if ( !Map.IsValid() || Map.MapName != waiting )
+		if ( !Map.IsValid() || Map.MapName != waiting || (elapsed += Time.Delta) >= CampaignTransfer.LoadTimeout )
 			GameObject.Destroy();
 	}
 }
@@ -49,7 +51,7 @@ internal static class PickupGrant
 	internal static FootWeapon Grant( BaseInventoryComponent inventory, int mode )
 	{
 		string file = mode switch { 0 => "blaster", 1 => "pulse", 2 => "flame", 3 => "seekers", 4 => "stunner", 5 => "disruptor", _ => null };
-		if ( file == null ) return null;
+		if ( file == null || Sandbox.Mounting.Directory.Get( "sote" ) is not GameMount { HasWeapons: true } ) return null;
 		return inventory.Pickup( $"mount://sote/entities/weapons/sote_{file}.prefab", -1 ) as FootWeapon;
 	}
 

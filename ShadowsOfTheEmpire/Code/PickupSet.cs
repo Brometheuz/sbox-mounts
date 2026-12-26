@@ -22,6 +22,7 @@ public sealed class PickupSet : Component, Component.INetworkListener
 	MapInstance map;
 	ulong applied;
 	bool consumed;
+	float retry;
 	// IsHost also becomes true when a guest disconnects, while the old
 	// local map can still tick. Only startup or an actual host migration
 	// may acquire the authority to bind runs, equip players and take items.
@@ -80,7 +81,13 @@ public sealed class PickupSet : Component, Component.INetworkListener
 		run.Level = Level;
 		run.World = this;
 		obj.Enabled = true;
-		if ( Networking.IsActive ) obj.NetworkSpawn();
+		if ( Networking.IsActive && !obj.NetworkSpawn() )
+		{
+			run.World = null;
+			run = null;
+			obj.Destroy();
+			retry = Time.Now + 1;
+		}
 	}
 
 	protected override void OnFixedUpdate()
@@ -89,7 +96,7 @@ public sealed class PickupSet : Component, Component.INetworkListener
 		if ( Networking.IsHost && !authority ) return;
 		if ( Level != 0 )
 		{
-			if ( !run.IsValid() ) Bind();
+			if ( !run.IsValid() && Time.Now >= retry ) Bind();
 			if ( !run.IsValid() || run.Level != Level ) return;
 			if ( run.Taken != applied )
 			{

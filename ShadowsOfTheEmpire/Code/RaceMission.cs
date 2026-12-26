@@ -125,9 +125,15 @@ public sealed class RaceMission : Component
 		return handle;
 	}
 
+	float retry;
 	protected override void OnFixedUpdate()
 	{
-		if ( Scene.IsEditor || !Networking.IsHost || !World.IsValid() || Finished ) return;
+		if ( Scene.IsEditor || !Networking.IsHost || !World.IsValid() ) return;
+		if ( Finished )
+		{
+			if ( retry > 0 && (retry -= Time.Delta) <= 0 ) Depart();
+			return;
+		}
 		if ( RaceLevel.Current?.Rivals is not {} data ) return;
 		if ( data != activeData )
 		{
@@ -217,10 +223,19 @@ public sealed class RaceMission : Component
 		for ( int i = 1; i < Bikes.Length; i++ )
 			if ( Bikes[i].IsValid() ) Bikes[i].Enabled = false;
 		World.Pickup = null;
-		if ( CampaignTransfer.FinishRace( this ) )
-			foreach ( var bike in bikes )
-				if ( bike.IsValid() && bike.GetComponent<BaseChair>() is {} chair &&
-					chair.GetOccupant() is {} rider && rider.IsValid() ) chair.Eject( rider );
+		Depart();
+	}
+
+	void Depart()
+	{
+		if ( !CampaignTransfer.FinishRace( this ) )
+		{
+			retry = 2;
+			return;
+		}
+		foreach ( var bike in bikes )
+			if ( bike.IsValid() && bike.GetComponent<BaseChair>() is {} chair &&
+				chair.GetOccupant() is {} rider && rider.IsValid() ) chair.Eject( rider );
 	}
 
 	// Mirror the exact inputs consumed by RaceHud. Do not derive rank or

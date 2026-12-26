@@ -5,14 +5,19 @@ namespace ShadowsOfTheEmpire;
 
 // One component on each SOTE world. A menu pickup or NPC on a Sandbox map
 // never installs this. Preserve selection and charge across campaign travel.
-public sealed class MapLoadout : Component
+public sealed class MapLoadout : Component, Component.INetworkListener
 {
 	readonly HashSet<PlayerController> equipped = new();
 	readonly List<PlayerController> players = new();
 
+	bool authority;
+	protected override void OnStart() => authority = Networking.IsHost;
+	void INetworkListener.OnBecameHost( Connection previous ) => authority = true;
+
 	protected override void OnFixedUpdate()
 	{
-		if ( !Networking.IsHost || !MountedNpc.IsGameplay( Scene ) ) return;
+		if ( !authority || !Networking.IsHost || !MountedNpc.IsGameplay( Scene ) ) return;
+		if ( Sandbox.Mounting.Directory.Get( "sote" ) is not GameMount { HasWeapons: true } ) return;
 		equipped.RemoveWhere( static pc => !pc.IsValid() );
 		Scene.GetAll( players );
 		foreach ( var pc in players )

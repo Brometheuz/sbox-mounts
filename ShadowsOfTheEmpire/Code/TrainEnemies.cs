@@ -23,7 +23,13 @@ internal sealed partial class LevelData
 		Require( guns.Count == 31 && guns.Stride == 412 && guards.Count == 13 && guards.Stride == 288 );
 		using var r = new BinaryReader( exe, System.Text.Encoding.UTF8, true );
 		int Int() => r.ReadInt32();
-		float Float() => r.ReadSingle();
+		static float Finite( float value )
+		{
+			Require( float.IsFinite( value ) );
+			return value;
+		}
+		float Float() => Finite( r.ReadSingle() );
+		float Scalar( int offset ) => Finite( BitConverter.Int32BitsToSingle( Big( offset ) ) );
 		Vector3 V() => new( Float(), Float(), Float() );
 		var models = new Dictionary<int,Model>();
 		var battery = new List<TrainGun>();
@@ -32,8 +38,10 @@ internal sealed partial class LevelData
 		{
 			exe.Position = 0xc8598 + 12 * i;
 			if ( Int() is 0 or -1 or -2 ) continue;
-			int health = Int() * 3 / 2;
-			bool moving = Int() != 0;
+			int hp = Int(), flag = Int();
+			Require( hp > 0 && hp <= int.MaxValue / 3 && flag is 0 or 1 );
+			int health = hp * 3 / 2;
+			bool moving = flag != 0;
 			exe.Position = 0xc8710 + 24 * i;
 			var center = V();
 			var rotation = Rig.Rotate( V() );
@@ -43,9 +51,14 @@ internal sealed partial class LevelData
 			exe.Position = 0xc8b70 + 28 * i;
 			var path = new TrainRoute.State { A = Int(), B = Int(), C = Int(), D = Int(), T = Float(), Speed = Float(), Length = Float() };
 			int p = objectOrigin + guns.Offset + i * guns.Stride;
-			float Scalar( int field ) => BitConverter.Int32BitsToSingle( Big( p + field ) );
+			float radius = Scalar( p + 96 ), min = Scalar( p + 164 ), max = Scalar( p + 168 );
 			Vector3 Vec( int field ) => Position( p + field, true );
-			int leader = moving ? (Big( p + 216 ) - cars.Offset - 96) / cars.Stride : -1;
+			long relative = (long)Big( p + 216 ) - cars.Offset - 96;
+			Require( !moving || (relative >= 0 && relative < (long)cars.Count * cars.Stride && relative % cars.Stride == 0) );
+			int leader = moving ? (int)(relative / cars.Stride) : -1;
+			Require( node is >= 0 and < 143 && fraction is >= 0 and <= 1 &&
+				(uint)path.A < 143 && (uint)path.B < 143 && (uint)path.C < 143 && (uint)path.D < 143 &&
+				path.T is >= 0 and <= 1 && path.Speed is >= -1 and <= 1 && path.Length == -1 );
 			Require( trigger >= 0 && trigger < cars.Count && Big( p + 220 ) == cars.Offset + cars.Stride * trigger + 96 &&
 				Big( p + 224 ) == node && moving == ((Big( p + 148 ) & 0x100) != 0) );
 			int root = ReadRoot( Big( p + 400 ), default ).Node;
@@ -59,8 +72,8 @@ internal sealed partial class LevelData
 				models[scale] = model = meshes.BuildModel( $"sote/train/gun{models.Count}",
 					records.Select( id => new Part( id, Basis.Identity ) ) );
 			}
-			battery.Add( new( i, health, (Big( p + 148 ) & 3) == 1, model, Scalar(96), center, rotation, trigger, node, fraction,
-				Big( p + 228 ), leader, path, Vec(192), Vec(204), Vec(236), Vec(248), Scalar(164), Scalar(168) ) );
+			battery.Add( new( i, health, (Big( p + 148 ) & 3) == 1, model, radius, center, rotation, trigger, node, fraction,
+				Big( p + 228 ), leader, path, Vec(192), Vec(204), Vec(236), Vec(248), min, max ) );
 		}
 
 		var rigs = new Dictionary<int,Rig>();
@@ -86,12 +99,12 @@ internal sealed partial class LevelData
 				float scale = Position( parent + 20 ).x;
 				Require( scale == .05f && Pointer( Pointer( parent + 16 ) ) == troop.PoseNode );
 				var motions = ReadMotions( troop ).ToArray();
-				float factor = BitConverter.Int32BitsToSingle( Big( objectOrigin + motions[0].Offset + 8 ) );
+				float factor = Scalar( objectOrigin + motions[0].Offset + 8 );
 				rigs[kind] = rig = DecodeRig( troop, null, meshes, $"sote/train/rider{kind}",
 					kind == 2 ? 4 : -3, motions, factor, scale * 10 );
 			}
 			local.z = Deck( route.Cars[car].Model, local );
-			riders.Add( new( i, car, local, yaw, rig, BitConverter.Int32BitsToSingle( Big( p + 136 ) ) ) );
+			riders.Add( new( i, car, local, yaw, rig, Scalar( p + 136 ) ) );
 		}
 		Require( battery.Count == 26 && riders.Count == 12 && rigs.Count == 2 && models.Count == 2 );
 		return new( battery.ToArray(), riders.ToArray() );
